@@ -1,293 +1,257 @@
-// contexts/AuthContext.jsx
-import React, { createContext, useState, useContext, useEffect } from 'react'
-import { authService } from '../features/auth/services/authService'
+import React, { createContext, useState, useContext, useEffect } from 'react';
+import { authService } from '../features/auth/services/authService';
 
-const AuthContext = createContext()
+const AuthContext = createContext();
 
 export const useAuth = () => {
-  const context = useContext(AuthContext)
+  const context = useContext(AuthContext);
   if (!context) {
-    throw new Error('useAuth must be used within an AuthProvider')
+    throw new Error('useAuth must be used within an AuthProvider');
   }
-  return context
-}
+  return context;
+};
 
 export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(null)
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    checkAuth()
-  }, [])
+    checkAuth();
+  }, []);
 
   const checkAuth = async () => {
     try {
-      setLoading(true)
-      const token = localStorage.getItem('token')
-      
-      if (!token) {
-        setLoading(false)
-        return
-      }
-
-      const response = await authService.getCurrentUser()
-      
-      if (response.status === 'success' && response.data.user) {
-        setUser(response.data.user)
-      } else {
-        localStorage.removeItem('token')
-        setUser(null)
+      const token = localStorage.getItem('token');
+      if (token) {
+        const response = await authService.getCurrentUser();
+        if (response.status === 'success') {
+          setUser(response.data.user);
+        } else {
+          localStorage.removeItem('token');
+        }
       }
     } catch (error) {
-      console.error('Auth check failed:', error)
-      localStorage.removeItem('token')
-      setUser(null)
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const register = async (userData) => {
-    try {
-      setError(null)
-      setLoading(true)
-      
-      // Clean data - remove undefined/empty values
-      const cleanUserData = { ...userData }
-      Object.keys(cleanUserData).forEach(key => {
-        if (cleanUserData[key] === undefined || cleanUserData[key] === null || cleanUserData[key] === '') {
-          delete cleanUserData[key]
-        }
-      })
-      
-      const response = await authService.register(cleanUserData)
-      
-      // Handle backend response structure
-      if (response.status === 'success') {
-        const user = response.data.user
-        const token = response.token
-        
-        // Directors get immediate approval and token
-        if (user.registrationStatus === 'approved' && token) {
-          setUser(user)
-          localStorage.setItem('token', token)
-          return {
-            success: true,
-            user,
-            token,
-            requiresApproval: false,
-            message: response.message
-          }
-        }
-        
-        // All other roles require approval
-        return {
-          success: true,
-          requiresApproval: true,
-          message: response.message || 'Votre compte est en attente d\'approbation par l\'administrateur.'
-        }
+      console.error('Auth check failed:', error);
+      if (error.response?.status === 401) {
+        localStorage.removeItem('token');
       }
-      
-      throw new Error(response.message || 'Invalid response from server')
-      
-    } catch (error) {
-      console.error('Registration error:', error)
-      const errorMessage = error.response?.data?.message || 
-                          error.response?.data?.error || 
-                          error.message || 
-                          'Erreur lors de la création du compte'
-      setError(errorMessage)
-      throw new Error(errorMessage)
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
-  }
+  };
 
   const login = async (email, password) => {
     try {
-      setError(null)
-      setLoading(true)
-      
-      const response = await authService.login({ email, password })
-      
+      setError('');
+      setLoading(true);
+      localStorage.removeItem('token');
+
+      const response = await authService.login({ email, password });
+
       if (response.status === 'success') {
-        const user = response.data.user
-        const token = response.token
-        
-        if (user && token) {
-          setUser(user)
-          localStorage.setItem('token', token)
-          return {
-            success: true,
-            user,
-            token
-          }
+        setUser(response.data.user);
+        localStorage.setItem('token', response.token);
+        return { success: true, user: response.data.user };
+      } else {
+        throw new Error(response.message || 'Login failed');
+      }
+    } catch (error) {
+      const message = error.response?.data?.message || error.message || 'Erreur de connexion';
+      setError(message);
+      localStorage.removeItem('token');
+      return { success: false, error: message };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const register = async (userData) => {
+    try {
+      setError('');
+      setLoading(true);
+      localStorage.removeItem('token');
+
+      // Frontend validation for directors
+      if (userData.role === 'director') {
+        if (!userData.schoolName?.trim()) {
+          const message = 'Le nom de l\'école est obligatoire pour les directeurs';
+          setError(message);
+          return { success: false, error: message };
+        }
+        if (!userData.city?.trim()) {
+          const message = 'La ville est obligatoire pour les directeurs';
+          setError(message);
+          return { success: false, error: message };
+        }
+        if (!userData.phone?.trim()) {
+          const message = 'Le téléphone est obligatoire pour les directeurs';
+          setError(message);
+          return { success: false, error: message };
+        }
+        if (!userData.address?.trim()) {
+          const message = 'L\'adresse est obligatoire pour les directeurs';
+          setError(message);
+          return { success: false, error: message };
         }
       }
-      
-      throw new Error(response.message || 'Invalid response from server')
+
+      // Prepare data exactly as backend expects
+      const submitData = {
+        email: userData.email.trim(),
+        password: userData.password,
+        firstName: userData.firstName.trim(),
+        lastName: userData.lastName.trim(),
+        role: userData.role
+      };
+
+      // Add phone for all roles (optional for non-directors)
+      if (userData.phone?.trim()) {
+        submitData.phone = userData.phone.trim();
+      }
+
+      // Role-specific fields aligned with backend
+      if (userData.role === 'director') {
+        submitData.schoolName = userData.schoolName.trim();
+        submitData.city = userData.city.trim();
+        submitData.address = userData.address.trim();
+        // Phone is already added above, and it's required for directors
+        if (!submitData.phone) {
+          const message = 'Le téléphone est obligatoire pour les directeurs';
+          setError(message);
+          return { success: false, error: message };
+        }
+      }
+
+      if (userData.role === 'teacher') {
+        if (userData.schoolId?.trim()) {
+          submitData.schoolId = userData.schoolId.trim();
+        }
+        if (userData.teacherId?.trim()) {
+          submitData.teacherId = userData.teacherId.trim();
+        }
+      }
+
+      if (userData.role === 'student') {
+        if (userData.schoolId?.trim()) {
+          submitData.schoolId = userData.schoolId.trim();
+        }
+        if (userData.studentId?.trim()) {
+          submitData.studentId = userData.studentId.trim();
+        }
+      }
+
+      if (userData.role === 'parent') {
+        if (userData.schoolId?.trim()) {
+          submitData.schoolId = userData.schoolId.trim();
+        }
+        if (userData.address?.trim()) {
+          submitData.address = userData.address.trim();
+        }
+      }
+
+      console.log('🚀 Submitting to backend:', submitData);
+
+      const response = await authService.register(submitData);
+
+      if (response.status === 'success') {
+        if (response.token) {
+          // Auto-approved (director or parent)
+          setUser(response.data.user);
+          localStorage.setItem('token', response.token);
+          return {
+            success: true,
+            user: response.data.user,
+            requiresApproval: false
+          };
+        } else {
+          // Requires approval (teacher/student without school)
+          return {
+            success: true,
+            requiresApproval: true,
+            message: response.message,
+            user: response.data.user
+          };
+        }
+      } else {
+        throw new Error(response.message || 'Registration failed');
+      }
     } catch (error) {
-      const errorMessage = error.response?.data?.message || 
-                          error.message || 
-                          'Erreur de connexion'
-      setError(errorMessage)
-      throw new Error(errorMessage)
+      const message = error.response?.data?.message || error.message || "Erreur d'inscription";
+      setError(message);
+      localStorage.removeItem('token');
+      return { success: false, error: message };
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
-  }
-
-  // Check user roles and permissions
-  const isAdmin = () => {
-    return user && user.role === 'admin'
-  }
-
-  const isDirector = () => {
-    return user && user.role === 'director'
-  }
-
-  const isTeacher = () => {
-    return user && user.role === 'teacher'
-  }
-
-  const isStudent = () => {
-    return user && user.role === 'student'
-  }
-
-  const isParent = () => {
-    return user && user.role === 'parent'
-  }
-
-  const hasSchool = () => {
-    return user && user.school
-  }
-
-  // Director/Admin functions for managing registrations
-  const getPendingRegistrations = async () => {
-    if (!isDirector() && !isAdmin()) {
-      throw new Error('Accès non autorisé. Droits administrateur ou directeur requis.')
-    }
-    
-    try {
-      // Note: You'll need to implement this endpoint in your backend
-      const response = await authService.getPendingRegistrations()
-      return response.data
-    } catch (error) {
-      throw new Error(error.response?.data?.message || 'Erreur lors de la récupération des inscriptions en attente')
-    }
-  }
-
-  const approveRegistration = async (userId, approvalData) => {
-    if (!isDirector() && !isAdmin()) {
-      throw new Error('Accès non autorisé. Droits administrateur ou directeur requis.')
-    }
-    
-    try {
-      // Note: You'll need to implement this endpoint in your backend
-      const response = await authService.approveRegistration(userId, approvalData)
-      return response.data
-    } catch (error) {
-      throw new Error(error.response?.data?.message || 'Erreur lors de l\'approbation')
-    }
-  }
-
-  const rejectRegistration = async (userId, reason) => {
-    if (!isDirector() && !isAdmin()) {
-      throw new Error('Accès non autorisé. Droits administrateur ou directeur requis.')
-    }
-    
-    try {
-      // Note: You'll need to implement this endpoint in your backend
-      const response = await authService.rejectRegistration(userId, { reason })
-      return response.data
-    } catch (error) {
-      throw new Error(error.response?.data?.message || 'Erreur lors du rejet')
-    }
-  }
+  };
 
   const logout = async () => {
     try {
-      await authService.logout()
+      await authService.logout();
     } catch (error) {
-      console.error('Logout error:', error)
+      console.error('Logout error:', error);
     } finally {
-      setUser(null)
-      localStorage.removeItem('token')
+      setUser(null);
+      localStorage.removeItem('token');
     }
-  }
+  };
 
-  const updateProfile = async (userData) => {
+  const clearError = () => setError('');
+
+  const getPendingRegistrations = async () => {
     try {
-      setError(null)
-      const response = await authService.updateProfile(userData)
-      if (response.status === 'success') {
-        setUser(response.data.user)
-        return { success: true, user: response.data.user }
-      }
-      throw new Error(response.message || 'Failed to update profile')
+      const response = await authService.getPendingRegistrations();
+      return response;
     } catch (error) {
-      const errorMessage = error.response?.data?.message || error.message
-      setError(errorMessage)
-      throw new Error(errorMessage)
+      console.error('Error fetching pending registrations:', error);
+      throw error;
     }
-  }
+  };
 
-  const changePassword = async (currentPassword, newPassword) => {
+  const approveRegistration = async (userId, approvalData) => {
     try {
-      setError(null)
-      const response = await authService.changePassword(currentPassword, newPassword)
-      if (response.status === 'success') {
-        return { success: true, message: response.message }
-      }
-      throw new Error(response.message || 'Failed to change password')
+      const response = await authService.approveRegistration(userId, approvalData);
+      return response;
     } catch (error) {
-      const errorMessage = error.response?.data?.message || error.message
-      setError(errorMessage)
-      throw new Error(errorMessage)
+      console.error('Error approving registration:', error);
+      throw error;
     }
-  }
+  };
 
-  const clearError = () => {
-    setError(null)
-  }
+  const rejectRegistration = async (userId, reason) => {
+    try {
+      const response = await authService.rejectRegistration(userId, { reason });
+      return response;
+    } catch (error) {
+      console.error('Error rejecting registration:', error);
+      throw error;
+    }
+  };
+
+  const hasRole = (role) => user?.role === role;
+  const hasAnyRole = (roles) => roles.includes(user?.role);
+  const isAdmin = () => hasAnyRole(['director', 'admin']);
+  const isUserActive = () => user?.registrationStatus === 'approved' && user?.isActive;
 
   const value = {
-    // State
     user,
-    loading,
-    error,
-    
-    // Auth functions
     login,
     register,
     logout,
+    error,
     clearError,
-    
-    // Profile functions
-    updateProfile,
-    changePassword,
-    
-    // Role checks
-    isAuthenticated: !!user,
-    isAdmin: isAdmin(),
-    isDirector: isDirector(),
-    isTeacher: isTeacher(),
-    isStudent: isStudent(),
-    isParent: isParent(),
-    hasSchool: hasSchool(),
-    
-    // Management functions (Director/Admin only)
+    loading,
     getPendingRegistrations,
     approveRegistration,
-    rejectRegistration
-  }
+    rejectRegistration,
+    hasRole,
+    hasAnyRole,
+    isAdmin,
+    isUserActive
+  };
 
-  return (
-    <AuthContext.Provider value={value}>
-      {children}
-    </AuthContext.Provider>
-  )
-}
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+};
 
-export default AuthContext
+export default AuthContext;

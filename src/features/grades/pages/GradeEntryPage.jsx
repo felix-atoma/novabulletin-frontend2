@@ -11,15 +11,28 @@ const GradeEntryPage = () => {
   const { classes, loading: classesLoading } = useClasses()
   const { subjects, loading: subjectsLoading } = useSubjects()
 
-  const filteredSubjects = subjects.filter(subject => 
-    !selectedClass || subject.level === classes.find(c => c._id === selectedClass)?.level
-  )
+  // Ensure subjects is always an array and filter safely
+  const filteredSubjects = Array.isArray(subjects) 
+    ? subjects.filter(subject => {
+        if (!selectedClass) return true;
+        const selectedClassObj = classes.find(c => c._id === selectedClass);
+        return selectedClassObj && subject.level === selectedClassObj.level;
+      })
+    : [];
+
+  // Ensure classes is always an array
+  const classList = Array.isArray(classes) ? classes : [];
 
   const trimesters = [
     { value: 'first', label: '1er Trimestre' },
     { value: 'second', label: '2ème Trimestre' },
     { value: 'third', label: '3ème Trimestre' }
   ]
+
+  // Reset subject when class changes
+  useEffect(() => {
+    setSelectedSubject('');
+  }, [selectedClass]);
 
   return (
     <div className="space-y-6">
@@ -49,12 +62,15 @@ const GradeEntryPage = () => {
                 disabled={classesLoading}
               >
                 <option value="">Sélectionnez une classe</option>
-                {classes.map(classItem => (
+                {classList.map(classItem => (
                   <option key={classItem._id} value={classItem._id}>
                     {classItem.name} - {classItem.level}
                   </option>
                 ))}
               </select>
+              {classesLoading && (
+                <p className="text-xs text-gray-500 mt-1">Chargement des classes...</p>
+              )}
             </div>
 
             <div>
@@ -74,6 +90,12 @@ const GradeEntryPage = () => {
                   </option>
                 ))}
               </select>
+              {subjectsLoading && (
+                <p className="text-xs text-gray-500 mt-1">Chargement des matières...</p>
+              )}
+              {selectedClass && filteredSubjects.length === 0 && !subjectsLoading && (
+                <p className="text-xs text-gray-500 mt-1">Aucune matière trouvée pour cette classe</p>
+              )}
             </div>
 
             <div>

@@ -1,38 +1,65 @@
+// features/parent/services/parentService.js
 import apiClient from '../../../services/api/apiClient'
+import { ENDPOINTS, buildUrl } from '../../../services/api/endpoints'
 
 export const parentService = {
+  /**
+   * Get parent profile information
+   */
   getParentInfo: async () => {
-    const response = await apiClient.get('/parents/me')
+    const response = await apiClient.get(ENDPOINTS.PARENTS.ME)
     return response.data
   },
 
-  getParentChildren: async () => {
-    const response = await apiClient.get('/parents/children')
+  /**
+   * Get list of parent's children
+   */
+  getChildren: async () => {
+    const response = await apiClient.get(ENDPOINTS.PARENTS.CHILDREN)
     return response.data
   },
 
-  getChildBulletins: async (studentId) => {
-    const response = await apiClient.get(`/parents/children/${studentId}/bulletins`)
+  /**
+   * Get bulletins for a specific student
+   */
+  getStudentBulletins: async (studentId) => {
+    const url = buildUrl(ENDPOINTS.PARENTS.CHILD_BULLETINS, { studentId })
+    const response = await apiClient.get(url)
     return response.data
   },
 
-  getChildGrades: async (studentId, trimester) => {
-    const response = await apiClient.get(`/students/${studentId}/grades/${trimester}`)
+  /**
+   * Get grades for a specific student and trimester
+   */
+  getStudentGrades: async (studentId, trimester) => {
+    const url = buildUrl(ENDPOINTS.PARENTS.CHILD_GRADES, { studentId, trimester })
+    const response = await apiClient.get(url)
     return response.data
   },
 
-  getChildAttendance: async (studentId) => {
-    const response = await apiClient.get(`/students/${studentId}/attendance`)
+  /**
+   * Download bulletin PDF
+   */
+  downloadBulletin: async (bulletinId) => {
+    const response = await apiClient.get(`/parents/bulletins/${bulletinId}/download`, {
+      responseType: 'blob'
+    })
+    return response
+  },
+
+  /**
+   * Get payment status for a student
+   */
+  getPaymentStatus: async (studentId) => {
+    const response = await apiClient.get(`/parents/payment-status/${studentId}`)
     return response.data
   },
 
-  contactTeacher: async (messageData) => {
-    const response = await apiClient.post('/parents/contact-teacher', messageData)
-    return response.data
-  },
-
-  updateParentProfile: async (profileData) => {
-    const response = await apiClient.put('/parents/profile', profileData)
+  /**
+   * Update parent profile
+   */
+  updateProfile: async (profileData) => {
+    const response = await apiClient.put(ENDPOINTS.PARENTS.ME, profileData)
     return response.data
   }
 }

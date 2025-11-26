@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react'
 import { usePaymentStatus } from '../../../hooks/usePaymentStatus'
 import { parentService } from '../services/parentService'
-import { Download, FileText, Eye } from 'lucide-react'
+import { Download, FileText, Eye, AlertCircle } from 'lucide-react'
 
 const BulletinAccess = ({ studentId, studentName }) => {
   const [bulletins, setBulletins] = useState([])
   const [loading, setLoading] = useState(true)
-  const { isPaymentCurrent } = usePaymentStatus(studentId)
+  const [error, setError] = useState(null)
+  const { isPaymentCurrent, loading: paymentLoading } = usePaymentStatus(studentId)
 
   useEffect(() => {
     loadBulletins()
@@ -14,27 +15,34 @@ const BulletinAccess = ({ studentId, studentName }) => {
 
   const loadBulletins = async () => {
     try {
+      setLoading(true)
+      setError(null)
       const response = await parentService.getStudentBulletins(studentId)
       setBulletins(response.data.bulletins)
     } catch (error) {
       console.error('Erreur chargement bulletins:', error)
+      // Don't set error for payment-related issues, let payment status handle it
+      if (error.response?.status !== 403) {
+        setError(error.response?.data?.message || 'Erreur lors du chargement des bulletins')
+      }
     } finally {
       setLoading(false)
     }
   }
 
-  const handleDownload = async (bulletinId) => {
+  const handleDownload = async (bulletinId, bulletin) => {
     try {
       const response = await parentService.downloadBulletin(bulletinId)
       const blob = new Blob([response.data], { type: 'application/pdf' })
       const url = window.URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
-      link.download = `bulletin-${studentName}-${bulletinId}.pdf`
+      link.download = `bulletin-${studentName.replace(/\s+/g, '-')}-${bulletin.trimester}-${bulletin.academicYear}.pdf`
       link.click()
       window.URL.revokeObjectURL(url)
     } catch (error) {
       console.error('Erreur téléchargement:', error)
+      alert('Erreur lors du téléchargement du bulletin. Veuillez réessayer.')
     }
   }
 
@@ -44,8 +52,11 @@ const BulletinAccess = ({ studentId, studentName }) => {
       const blob = new Blob([response.data], { type: 'application/pdf' })
       const url = window.URL.createObjectURL(blob)
       window.open(url, '_blank')
+      // Clean up after a delay to ensure the PDF opens
+      setTimeout(() => window.URL.revokeObjectURL(url), 1000)
     } catch (error) {
       console.error('Erreur prévisualisation:', error)
+      alert('Erreur lors de la prévisualisation du bulletin. Veuillez réessayer.')
     }
   }
 
@@ -53,15 +64,53 @@ const BulletinAccess = ({ studentId, studentName }) => {
     const labels = {
       first: '1er Trimestre',
       second: '2ème Trimestre',
-      third: '3ème Trimestre'
+      third: '3ème Trimestre',
+      annual: 'Annuel'
     }
     return labels[trimester] || trimester
   }
 
-  if (loading) {
+  const getMentionBadgeColor = (mention) => {
+    const colors = {
+      'Excellent': 'bg-green-100 text-green-800',
+      'Très Bien': 'bg-blue-100 text-blue-800',
+      'Bien': 'bg-indigo-100 text-indigo-800',
+      'Assez Bien': 'bg-yellow-100 text-yellow-800',
+      'Passable': 'bg-orange-100 text-orange-800'
+    }
+    return colors[mention] || 'bg-gray-100 text-gray-800'
+  }
+
+  if (loading || paymentLoading) {
     return (
       <div className="flex justify-center items-center py-8">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
+      </div>
+    )
+  }
+
+  if (error) {
+    return (
+      <div className="bg-red-50 border border-red-200 rounded-lg p-6">
+        <div className="flex">
+          <div className="flex-shrink-0">
+            <AlertCircle className="h-5 w-5 text-red-400" />
+          </div>
+          <div className="ml-3">
+            <h3 className="text-sm font-medium text-red-800">Erreur</h3>
+            <div className="mt-2 text-sm text-red-700">
+              <p>{error}</p>
+            </div>
+            <div className="mt-4">
+              <button
+                onClick={loadBulletins}
+                className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-red-600 hover:bg-red-700"
+              >
+                Réessayer
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
     )
   }
@@ -84,7 +133,7 @@ const BulletinAccess = ({ studentId, studentName }) => {
                 Le paiement des frais scolaires est requis pour accéder aux bulletins de {studentName}.
               </p>
               <p className="mt-2">
-                Veuillez régulariser votre situation auprès de la direction de l'établissement.
+                Veuillez régulariser votre situation auprès de la direction de l'établissement ou procéder au paiement en ligne.
               </p>
             </div>
             <div className="mt-4">
@@ -124,41 +173,55 @@ const BulletinAccess = ({ studentId, studentName }) => {
         <ul className="divide-y divide-gray-200">
           {bulletins.map((bulletin) => (
             <li key={bulletin._id}>
-              <div className="px-4 py-4 flex items-center justify-between sm:px-6">
-                <div className="flex items-center">
+              <div className="px-4 py-4 flex items-center justify-between sm:px-6 hover:bg-gray-50 transition-colors">
+                <div className="flex items-center flex-1">
                   <div className="flex-shrink-0">
                     <FileText className="h-8 w-8 text-gray-400" />
                   </div>
-                  <div className="ml-4">
+                  <div className="ml-4 flex-1">
                     <div className="text-sm font-medium text-gray-900">
                       {getTrimesterLabel(bulletin.trimester)} - {bulletin.academicYear}
                     </div>
-                    <div className="text-sm text-gray-500">
-                      Classe: {bulletin.class?.name} | 
-                      Moyenne: <strong>{bulletin.statistics?.average || 'N/A'}</strong> | 
-                      Rang: <strong>{bulletin.statistics?.rank || 'N/A'}</strong>
+                    <div className="text-sm text-gray-500 mt-1">
+                      Classe: {bulletin.class?.name || 'N/A'}
+                      {bulletin.statistics?.average && (
+                        <> | Moyenne: <strong className="text-gray-700">{bulletin.statistics.average.toFixed(2)}</strong></>
+                      )}
+                      {bulletin.statistics?.rank && (
+                        <> | Rang: <strong className="text-gray-700">{bulletin.statistics.rank}</strong></>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 mt-2">
                       {bulletin.statistics?.mention && (
-                        <span className="ml-2 px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-green-100 text-green-800">
+                        <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${getMentionBadgeColor(bulletin.statistics.mention)}`}>
                           {bulletin.statistics.mention}
                         </span>
                       )}
-                    </div>
-                    <div className="text-xs text-gray-400">
-                      Publié le {new Date(bulletin.publishedAt).toLocaleDateString()}
+                      {bulletin.publishedAt && (
+                        <span className="text-xs text-gray-400">
+                          Publié le {new Date(bulletin.publishedAt).toLocaleDateString('fr-FR', {
+                            year: 'numeric',
+                            month: 'long',
+                            day: 'numeric'
+                          })}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
-                <div className="flex space-x-2">
+                <div className="flex space-x-2 ml-4">
                   <button
                     onClick={() => handlePreview(bulletin._id)}
-                    className="inline-flex items-center px-3 py-1 border border-gray-300 text-sm leading-5 font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500"
+                    className="inline-flex items-center px-3 py-2 border border-gray-300 text-sm leading-5 font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 transition-colors"
+                    title="Prévisualiser"
                   >
                     <Eye className="h-4 w-4 mr-1" />
                     Voir
                   </button>
                   <button
-                    onClick={() => handleDownload(bulletin._id)}
-                    className="inline-flex items-center px-3 py-1 border border-transparent text-sm leading-5 font-medium rounded-md text-white bg-primary-600 hover:bg-primary-500 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500"
+                    onClick={() => handleDownload(bulletin._id, bulletin)}
+                    className="inline-flex items-center px-3 py-2 border border-transparent text-sm leading-5 font-medium rounded-md text-white bg-primary-600 hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 transition-colors"
+                    title="Télécharger PDF"
                   >
                     <Download className="h-4 w-4 mr-1" />
                     PDF
